@@ -314,7 +314,22 @@ void exitBlock(void) {
 }
 
 Object* lookupObject(char *name) {
-  // TODO
+  Scope* scope = symtab->currentScope;
+  Object* obj = NULL;
+
+  // 1. Tìm trong scope hiện tại và các scope bao ngoài (Static Scope)
+  while (scope != NULL) {
+    obj = findObject(scope->objList, name);
+    if (obj != NULL) {
+      return obj;
+    }
+    scope = scope->outer;
+  }
+
+  // 2. Nếu không thấy, tìm trong danh sách đối tượng toàn cục (Global - ví dụ hàm READI, WRITEI)
+  obj = findObject(symtab->globalObjectList, name);
+
+  return obj;
 }
 
 void declareObject(Object* obj) {

@@ -33,23 +33,42 @@ void eat(TokenType tokenType) {
 }
 
 void compileProgram(void) {
-  // TODO: create, enter, and exit program block
+  Object* obj;
+
   eat(KW_PROGRAM);
   eat(TK_IDENT);
+  // Sau khi eat(TK_IDENT), currentToken đang giữ thông tin về tên chương trình
+  obj = createProgramObject(currentToken->string);
+  enterBlock(obj->progAttrs->scope);
+
   eat(SB_SEMICOLON);
   compileBlock();
   eat(SB_PERIOD);
+
+  exitBlock();
 }
 
 void compileBlock(void) {
-  // TODO: create and declare constant objects
+  Object* obj;
+  ConstantValue* constVal;
+
   if (lookAhead->tokenType == KW_CONST) {
     eat(KW_CONST);
 
     do {
       eat(TK_IDENT);
+      // 1. Tạo đối tượng hằng với tên vừa đọc được
+      obj = createConstantObject(currentToken->string);
+      
       eat(SB_EQ);
-      compileConstant();
+      
+      // 2. Phân tích giá trị hằng
+      constVal = compileConstant();
+      obj->constAttrs->value = constVal;
+      
+      // 3. Đăng ký hằng vào bảng ký hiệu
+      declareObject(obj);
+      
       eat(SB_SEMICOLON);
     } while (lookAhead->tokenType == TK_IDENT);
 
@@ -59,14 +78,26 @@ void compileBlock(void) {
 }
 
 void compileBlock2(void) {
-  // TODO: create and declare type objects
+  Object* obj;
+  Type* type;
+
   if (lookAhead->tokenType == KW_TYPE) {
     eat(KW_TYPE);
 
     do {
       eat(TK_IDENT);
+      // 1. Tạo đối tượng kiểu với tên vừa đọc
+      obj = createTypeObject(currentToken->string);
+      
       eat(SB_EQ);
-      compileType();
+      
+      // 2. Phân tích kiểu dữ liệu ở vế phải
+      type = compileType();
+      obj->typeAttrs->actualType = type;
+      
+      // 3. Đăng ký vào bảng ký hiệu
+      declareObject(obj);
+      
       eat(SB_SEMICOLON);
     } while (lookAhead->tokenType == TK_IDENT);
 
@@ -76,14 +107,26 @@ void compileBlock2(void) {
 }
 
 void compileBlock3(void) {
-  // TODO: create and declare variable objects
+  Object* obj;
+  Type* type;
+
   if (lookAhead->tokenType == KW_VAR) {
     eat(KW_VAR);
 
     do {
       eat(TK_IDENT);
+      // 1. Tạo đối tượng biến với tên vừa đọc
+      obj = createVariableObject(currentToken->string);
+
       eat(SB_COLON);
-      compileType();
+
+      // 2. Phân tích kiểu dữ liệu của biến
+      type = compileType();
+      obj->varAttrs->type = type;
+      
+      // 3. Đăng ký biến vào bảng ký hiệu
+      declareObject(obj);
+
       eat(SB_SEMICOLON);
     } while (lookAhead->tokenType == TK_IDENT);
 
@@ -112,40 +155,95 @@ void compileSubDecls(void) {
 }
 // Finished
 void compileFuncDecl(void) {
-  // TODO: create and declare a function object
+  Object* obj;
+  Type* returnType;
+
   eat(KW_FUNCTION);
   eat(TK_IDENT);
+  
+  // 1. Tạo đối tượng hàm
+  obj = createFunctionObject(currentToken->string);
+  
+  // 2. Đăng ký hàm vào scope hiện tại (Scope cha)
+  declareObject(obj);
+  
+  // 3. Nhảy vào scope của hàm để bắt đầu chứa tham số và biến cục bộ
+  enterBlock(obj->funcAttrs->scope);
+
   compileParams();
+
   eat(SB_COLON);
+  
+  // 4. Lấy kiểu trả về của hàm
+  returnType = compileBasicType();
+  obj->funcAttrs->returnType = returnType;
+
   eat(SB_SEMICOLON);
   compileBlock();
   eat(SB_SEMICOLON);
+
+  // 5. Thoát khỏi scope hàm
+  exitBlock();
 }
 
 void compileProcDecl(void) {
-  // TODO: create and declare a procedure object
+  Object* obj;
+
   eat(KW_PROCEDURE);
   eat(TK_IDENT);
+
+  // 1. Tạo đối tượng thủ tục
+  obj = createProcedureObject(currentToken->string);
+  
+  // 2. Đăng ký thủ tục vào scope cha
+  declareObject(obj);
+  
+  // 3. Nhảy vào scope của thủ tục
+  enterBlock(obj->procAttrs->scope);
+
   compileParams();
+
   eat(SB_SEMICOLON);
   compileBlock();
   eat(SB_SEMICOLON);
+
+  // 4. Thoát khỏi scope thủ tục
+  exitBlock();
 }
 
 ConstantValue* compileUnsignedConstant(void) {
-  // TODO: create and return an unsigned constant value
-  ConstantValue* constValue;
+  ConstantValue* constValue = NULL;
+  Object* obj = NULL;
 
   switch (lookAhead->tokenType) {
   case TK_NUMBER:
     eat(TK_NUMBER);
+    // Tạo hằng số nguyên từ giá trị token
+    constValue = makeIntConstant(currentToken->value);
     break;
+    
   case TK_IDENT:
     eat(TK_IDENT);
+    
+    // --- Tra cứu định danh hằng ---
+    obj = lookupObject(currentToken->string);
+    
+    if (obj == NULL) {
+      error(ERR_UNDECLARED_CONSTANT, currentToken->lineNo, currentToken->colNo);
+    } else if (obj->kind != OBJ_CONSTANT) {
+      error(ERR_INVALID_CONSTANT, currentToken->lineNo, currentToken->colNo);
+    } else {
+      // Sao chép giá trị từ hằng đã tìm thấy
+      constValue = duplicateConstantValue(obj->constAttrs->value);
+    }
     break;
+
   case TK_CHAR:
     eat(TK_CHAR);
+    // Tạo hằng ký tự
+    constValue = makeCharConstant(currentToken->string[0]);
     break;
+
   default:
     error(ERR_INVALID_CONSTANT, lookAhead->lineNo, lookAhead->colNo);
     break;
@@ -154,38 +252,63 @@ ConstantValue* compileUnsignedConstant(void) {
 }
 
 ConstantValue* compileConstant(void) {
-  // TODO: create and return a constant
-  ConstantValue* constValue;
+  ConstantValue* constValue = NULL;
 
   switch (lookAhead->tokenType) {
   case SB_PLUS:
     eat(SB_PLUS);
-    compileConstant2();
+    // Dấu cộng không làm thay đổi giá trị
+    constValue = compileConstant2();
     break;
   case SB_MINUS:
     eat(SB_MINUS);
-    compileConstant2();
+    // Dấu trừ: Lấy giá trị và đổi dấu
+    constValue = compileConstant2();
+    if (constValue->type == TP_INT) {
+        constValue->intValue = -constValue->intValue;
+    } else {
+        // Báo lỗi nếu dùng dấu trừ cho kiểu Char
+        error(ERR_INVALID_CONSTANT, currentToken->lineNo, currentToken->colNo);
+    }
     break;
   case TK_CHAR:
     eat(TK_CHAR);
+    // Tạo hằng ký tự (currentToken->string[0] chứa ký tự đó)
+    constValue = makeCharConstant(currentToken->string[0]);
     break;
   default:
-    compileConstant2();
+    // Mặc định là số dương hoặc định danh
+    constValue = compileConstant2();
     break;
   }
   return constValue;
 }
 
 ConstantValue* compileConstant2(void) {
-  // TODO: create and return a constant value
-  ConstantValue* constValue;
+  ConstantValue* constValue = NULL;
+  Object* obj = NULL;
 
   switch (lookAhead->tokenType) {
   case TK_NUMBER:
     eat(TK_NUMBER);
+    // Tạo hằng số nguyên từ giá trị token (giả sử value chứa giá trị số)
+    constValue = makeIntConstant(currentToken->value);
     break;
   case TK_IDENT:
     eat(TK_IDENT);
+    
+    // --- BẮT ĐẦU TRA CỨU ĐỊNH DANH ---
+    obj = lookupObject(currentToken->string);
+    // --- KẾT THÚC TRA CỨU ---
+
+    if (obj == NULL) {
+        error(ERR_UNDECLARED_CONSTANT, currentToken->lineNo, currentToken->colNo);
+    } else if (obj->kind != OBJ_CONSTANT) {
+        error(ERR_INVALID_CONSTANT, currentToken->lineNo, currentToken->colNo);
+    } else {
+        // Sao chép giá trị của hằng tìm được
+        constValue = duplicateConstantValue(obj->constAttrs->value);
+    }
     break;
   default:
     error(ERR_INVALID_CONSTANT, lookAhead->lineNo, lookAhead->colNo);
@@ -195,26 +318,44 @@ ConstantValue* compileConstant2(void) {
 }
 
 Type* compileType(void) {
-  // TODO: create and return a type
-  Type* type;
+  Type* type = NULL;
+  Type* elementType;
+  int arraySize;
+  Object* obj = NULL;
 
   switch (lookAhead->tokenType) {
   case KW_INTEGER: 
     eat(KW_INTEGER);
+    type = makeIntType();
     break;
   case KW_CHAR: 
     eat(KW_CHAR); 
+    type = makeCharType();
     break;
   case KW_ARRAY:
     eat(KW_ARRAY);
     eat(SB_LSEL);
     eat(TK_NUMBER);
+    arraySize = currentToken->value;
     eat(SB_RSEL);
     eat(KW_OF);
-    compileType();
+    elementType = compileType();
+    type = makeArrayType(arraySize, elementType);
     break;
   case TK_IDENT:
     eat(TK_IDENT);
+
+    // --- SỬ DỤNG LOOKUP OBJECT ---
+    obj = lookupObject(currentToken->string);
+    // -----------------------------
+
+    if (obj == NULL) {
+      error(ERR_UNDECLARED_TYPE, currentToken->lineNo, currentToken->colNo);
+    } else if (obj->kind != OBJ_TYPE) {
+      error(ERR_INVALID_TYPE, currentToken->lineNo, currentToken->colNo);
+    } else {
+      type = duplicateType(obj->typeAttrs->actualType);
+    }
     break;
   default:
     error(ERR_INVALID_TYPE, lookAhead->lineNo, lookAhead->colNo);
@@ -224,15 +365,16 @@ Type* compileType(void) {
 }
 
 Type* compileBasicType(void) {
-  // TODO: create and return a basic type
-  Type* type;
+  Type* type = NULL;
 
   switch (lookAhead->tokenType) {
   case KW_INTEGER: 
     eat(KW_INTEGER); 
+    type = makeIntType();
     break;
   case KW_CHAR: 
     eat(KW_CHAR); 
+    type = makeCharType();
     break;
   default:
     error(ERR_INVALID_BASICTYPE, lookAhead->lineNo, lookAhead->colNo);
@@ -254,19 +396,42 @@ void compileParams(void) {
 }
 
 void compileParam(void) {
-  // TODO: create and declare a parameter
+  Object* obj;
+  Type* type;
+  enum ParamKind kind;
+
   switch (lookAhead->tokenType) {
   case TK_IDENT:
+    // Trường hợp Tham trị (Value Parameter)
+    kind = PARAM_VALUE;
     eat(TK_IDENT);
+    
+    // Tạo tham số, owner là hàm/thủ tục sở hữu scope hiện tại
+    obj = createParameterObject(currentToken->string, kind, symtab->currentScope->owner);
+    
     eat(SB_COLON);
-    compileBasicType();
+    type = compileBasicType();
+    obj->paramAttrs->type = type;
+    
+    // Đăng ký tham số (Hàm declareObject trong symtab.c sẽ tự thêm vào paramList của hàm owner)
+    declareObject(obj);
     break;
+
   case KW_VAR:
+    // Trường hợp Tham biến (Reference Parameter)
+    kind = PARAM_REFERENCE;
     eat(KW_VAR);
     eat(TK_IDENT);
+    
+    obj = createParameterObject(currentToken->string, kind, symtab->currentScope->owner);
+
     eat(SB_COLON);
-    compileBasicType();
+    type = compileBasicType();
+    obj->paramAttrs->type = type;
+
+    declareObject(obj);
     break;
+
   default:
     error(ERR_INVALID_PARAMETER, lookAhead->lineNo, lookAhead->colNo);
     break;
